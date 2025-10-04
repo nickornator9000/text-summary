@@ -1,0 +1,65 @@
+[build-system]
+requires = ["setuptools>=45", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "text-summary"
+dynamic = ["version"]
+description = "Summarization, Extractive, Abstractive"
+authors = [
+    {name = "Nicholas Fulton", email = "nicholasfulton14@gmail.com"},
+    {name = "James Carney", email = "jamiecello@gmail.com"},
+]
+readme = "README.md"
+license = {file = "LICENSE"}
+keywords = ["Transformers", "PyTorch","Summarization","Abstractive"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+requires-python = ">=3.9"
+dependencies = [
+    "transformers>=4.41.0,<5.0.0",
+    "torch>=1.11.0",
+    "huggingface-hub>=0.20.0",
+    "Pillow",
+    "typing_extensions>=4.5.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "black>=23.0.0",
+    "flake8>=6.0.0",
+    "mypy>=1.0.0",
+]
+test = [
+    "pytest>=7.0.0",
+    "pytest-cov>=4.0.0",
+]
+docs = [
+    "sphinx>=7.0.0",
+    "furo>=2023.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/yourusername/your-package"
+Documentation = "https://your-package.readthedocs.io"
+Repository = "https://github.com/yourusername/your-package"
+"Bug Tracker" = "https://github.com/yourusername/your-package/issues"
+
+[project.scripts]
+my-command = "text_summary.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "text_summary.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["text_summary*"]
+namespaces = false
