@@ -9,6 +9,7 @@ description = "Summarization, Extractive, Abstractive"
 authors = [
     {name = "Nicholas Fulton", email = "nicholasfulton14@gmail.com"},
     {name = "James Carney", email = "jamiecello@gmail.com"},
+    {name = "Steven Taylor", email = "steventaylorcle@gmail.com"}
 ]
 readme = "README.md"
 license = {file = "LICENSE"}
