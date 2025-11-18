@@ -1,3 +1,4 @@
-# Needs to be implemented 
-# Test out a few noise types but deletion is probably best bet
-# domain adaptation :) 
+from torch import nn
+
+class DenoisingAutoencoderLoss(nn.module):
+    pass

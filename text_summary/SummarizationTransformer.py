@@ -22,7 +22,6 @@ class SummarizationTransformer(nn.Module):
         ).to(self.device)
         self.tokenizer = AutoTokenizer.from_pretrained(model_name_or_path)
         
-        self.model.eval()
         self.model_name = model_name_or_path
         self.max_input_length = max_input_length
 
@@ -68,7 +67,6 @@ class SummarizationTransformer(nn.Module):
 
         return batched_summaries[0] if single_text else batched_summaries
 
-
     def train(self, mode: bool = True):
         self.model.train(mode)
         return self
@@ -76,6 +74,3 @@ class SummarizationTransformer(nn.Module):
     def eval(self):
         self.model.eval()
         return self
-    
-    def __call__(self, *args, **kwargs):
-        return self.summarize(*args,**kwargs)
