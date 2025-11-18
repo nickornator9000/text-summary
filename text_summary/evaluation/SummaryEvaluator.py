@@ -3,4 +3,14 @@ class SummaryEvaluator:
     """
     Needs to integrate with training loop should act as base class
     """
-    pass
+    def compute(
+        self,
+        sources,
+        predictions,
+        references
+    ):
+        """
+        Overwrite in child classes
+        return a dictionary of metrics
+        """
+        return {}
