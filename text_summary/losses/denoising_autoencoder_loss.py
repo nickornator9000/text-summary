@@ -17,15 +17,15 @@ class DenoisingSeq2SeqDataset(Dataset):
         return len(self.texts)
     
     def __getitem__(self, index):
-        clean = self.texts[index]
+        clean = self.texts[index]["text"]
         noisy = self.noise_fn(clean)
 
         model_inputs = self.tokenizer(
             noisy,
             max_length=self.max_length,
             truncation=True,
-            pading="max_length",
-            return_tensors="pt"
+            padding="max_length",
+            return_tensors=None
         )
 
         with self.tokenizer.as_target_tokenizer():
@@ -33,12 +33,12 @@ class DenoisingSeq2SeqDataset(Dataset):
                 clean,
                 max_length=self.max_length,
                 truncation=True,
-                pading="max_length",
-                return_tensors="pt"
+                padding="max_length",
+                return_tensors=None
             )
         
         return {
-            "input_ids": model_inputs["input_ids"].squeeze(),
-            "attention_mask": model_inputs["attention_mask"].squeeze(),
-            "labels": labels["input_ids"].squeeze()
+            "input_ids": model_inputs["input_ids"],
+            "attention_mask": model_inputs["attention_mask"],
+            "labels": labels["input_ids"]
         }
