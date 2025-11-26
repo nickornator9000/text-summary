@@ -10,7 +10,8 @@ class SummaryEvaluator:
         references
     ):
         """
-        Overwrite in child classes
-        return a dictionary of metrics
+        sources: Original Input Text
+        predictions: Generated Summaries from the model
+        references: Ground truth summaries
         """
         return {}
