@@ -25,6 +25,8 @@ class ContrastiveLoss(nn.Module):
 
     def forward(self, z_i, z_j):
         """
+        Optimized forward pass for contrastive loss.
+
         Args:
             z_i (torch.Tensor): Embeddings from first augmented view (or original document)
             z_j (torch.Tensor): Embeddings from second augmented view (or summary)
@@ -39,17 +41,19 @@ class ContrastiveLoss(nn.Module):
         z_j = F.normalize(z_j, dim=1)
 
         z = torch.cat([z_i, z_j], dim=0)
-        similarity_matrix = torch.mm(z, z.t()) / self.temperature # Value at [i, j] is similarity between z_i and z_j
+        similarity_matrix = (z @ z.t()) / self.temperature
 
-        # Create boolean mask to avoid self-similarity. All true values get replaced with -1e9. This works like an
-        # identity matrix except values along the diagonal are True, and get replaced with the very small negative value.
-        mask = torch.eye(2 * batch_size, dtype=torch.bool, device=z.device)
-        similarity_matrix = similarity_matrix.masked_fill(mask, -1e9)
+        # Create boolean mask to avoid self-similarity (cache the mask to reduce computation)
+        if not hasattr(self, '_cached_mask') or self._cached_mask.shape[0] != 2 * batch_size:
+            self._cached_mask = torch.eye(2 * batch_size, dtype=torch.bool, device=z.device)
+            self._cached_labels = torch.cat([
+                torch.arange(batch_size, 2 * batch_size, device=z.device),
+                torch.arange(0, batch_size, device=z.device)
+            ])
 
-        # Labels identify which column is the positive pair for each row
-        labels = torch.cat([torch.arange(batch_size, 2 * batch_size), torch.arange(0, batch_size)], dim=0)
-        labels = labels.to(z.device)
+        similarity_matrix = similarity_matrix.masked_fill(self._cached_mask, -1e9)
 
-        loss = F.cross_entropy(similarity_matrix, labels)
+        # Compute cross-entropy loss
+        loss = F.cross_entropy(similarity_matrix, self._cached_labels)
 
         return loss
