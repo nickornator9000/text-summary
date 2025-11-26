@@ -1,7 +1,7 @@
-from transformers import Trainer
+from transformers import Trainer, Seq2SeqTrainer
 import numpy as np
 
-class SummaryTransformerTrainer(Trainer):
+class SummaryTransformerTrainer(Seq2SeqTrainer):
     
     def __init__(
         self,

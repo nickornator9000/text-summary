@@ -34,6 +34,10 @@ dependencies = [
     "ipywidgets>=8.0.0",
     "evaluate>=0.4.6",
     "rouge-score>=0.1.2"
+    "matplotlib>=3.9.4",
+    "seaborn>=0.13.2",
+    "pandas>=2.3.3",
+    "numpy>=2.0.2",
 ]
 
 [project.optional-dependencies]
