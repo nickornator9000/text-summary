@@ -1,10 +1,11 @@
 from text_summary.losses.contrastive_loss import ContrastiveLoss
 from text_summary.summary_trainer import SummaryTransformerTrainer
 import torch
+import torch.nn as nn
 
 class ContrastiveTrainer(SummaryTransformerTrainer):
-    def __init__(self, temperature=0.5, contrastive_weight=0.1, max_gen_length=128,
-                 min_gen_length=10, num_beams=1, *args, **kwargs):
+    def __init__(self, hidden_size,temperature=0.5, contrastive_weight=0.1,momentum_rate=0.999, 
+                 max_gen_length=128,min_gen_length=10, num_beams=1, projection_dim=256, *args, **kwargs):
         """
         Fine-tuning trainer that combines cross-entropy loss with contrastive loss between
         model-generated summaries and ground-truth summaries.
@@ -28,60 +29,74 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
         """
         super().__init__(*args, **kwargs)
         self.contrastive_loss = ContrastiveLoss(temperature=temperature)
+        self.momentum_rate = momentum_rate
         self.contrastive_weight = contrastive_weight
         self.max_gen_length = max_gen_length
         self.min_gen_length = min_gen_length
         self.num_beams = num_beams
         self._step_count = 0
 
+        # Projection head for stability
+        self.decoder_proj = nn.Linear(hidden_size, projection_dim).to(self.model.device)
+        self.momentum_proj = nn.Linear(hidden_size, projection_dim).to(self.model.device)
+        self.non_linear = nn.ReLU()
+
+        # Initialize target head with same weights as online head:
+        self.momentum_proj.load_state_dict(self.decoder_proj.state_dict())
+
+    @torch.no_grad()
+    def _update_momentum_projection(self):
+        """
+        Updates the momentum projection head (target view) using a moving average
+        of the online projection head.
+        """
+        m = self.momentum_rate
+        for param_online, param_momentum in zip(
+            self.decoder_proj.parameters(), 
+            self.momentum_proj.parameters()
+        ):
+            # Formula: target = m * target + (1 - m) * online
+            param_momentum.data = param_momentum.data * m + param_online.data * (1. - m)
+
+    def training_step(self, model, inputs,optimizer=None):
+        """
+        Overrides the parent's training step to include the momentum update.
+        """
+        loss = super().training_step(model, inputs)
+        self._update_momentum_projection()
+        return loss
+
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
         """
         Compute combined cross-entropy + contrastive loss.
         """
+
         # CE loss
-        outputs = model(**inputs)
+        outputs = model(**inputs,output_hidden_states=True,use_cache=False)
         ce_loss = outputs.loss
 
-        # Generate summaries from the documents
-        with torch.no_grad():
-            generated_ids = model.generate(
-                input_ids=inputs["input_ids"],
-                attention_mask=inputs["attention_mask"],
-                max_length=self.max_gen_length,
-                min_length=self.min_gen_length,
-                num_beams=self.num_beams,
-                do_sample=False,
-                use_cache=True,
-            )
+        # Get decoder representations (teacher-forced)
+        decoder_h = outputs.decoder_hidden_states[-1]
+        labels = inputs["labels"]
+        gen_mask = (labels != -100).float()
+        generated_embeddings_raw = self._mean_pool(decoder_h, gen_mask)
+        generated_embeddings = self.non_linear(self.decoder_proj(generated_embeddings_raw))
 
-        # Get embeddings for generated summaries
-        generated_attention_mask = (generated_ids != self.processing_class.pad_token_id).long()
-
-        generated_outputs = model.encoder(
-            input_ids=generated_ids,
-            attention_mask=generated_attention_mask,
-            return_dict=True
-        )
-        generated_embeddings = self._mean_pool(
-            generated_outputs.last_hidden_state,
-            generated_attention_mask.float()
-        )
-
-        # Get embeddings for ground-truth summaries
-        # Replace -100 with pad token for encoding
-        labels = inputs.get("labels")
         gt_summary_ids = torch.where(labels != -100, labels, self.processing_class.pad_token_id)
         gt_attention_mask = (gt_summary_ids != self.processing_class.pad_token_id).float()
-
-        gt_outputs = model.encoder(
-            input_ids=gt_summary_ids,
-            attention_mask=gt_attention_mask.long(),
-            return_dict=True
-        )
-        gt_embeddings = self._mean_pool(
-            gt_outputs.last_hidden_state,
-            gt_attention_mask
-        )
+        with torch.no_grad():
+            
+            decoder_outputs = model(
+                input_ids=inputs["input_ids"],
+                attention_mask=inputs["attention_mask"],
+                decoder_input_ids=gt_summary_ids,
+                output_hidden_states=True,
+                use_cache=False,
+                return_dict=True
+            )
+            gt_decoder_h = decoder_outputs.decoder_hidden_states[-1]
+            gt_embeddings_raw = self._mean_pool(gt_decoder_h, gt_attention_mask)
+            gt_embeddings = self.non_linear(self.momentum_proj(gt_embeddings_raw))
 
         # Compute contrastive loss
         contrastive_loss_value = self.contrastive_loss(generated_embeddings, gt_embeddings)
@@ -96,3 +111,43 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
         sum_hidden = (hidden_states * mask_expanded).sum(dim=1)
         sum_mask = mask_expanded.sum(dim=1).clamp(min=1e-9)
         return sum_hidden / sum_mask
+
+# Generate summaries from the documents
+# with torch.no_grad():
+#     generated_ids = model.generate(
+#         input_ids=inputs["input_ids"],
+#         attention_mask=inputs["attention_mask"],
+#         max_length=self.max_gen_length,
+#         min_length=self.min_gen_length,
+#         num_beams=self.num_beams,
+#         do_sample=False,
+#         use_cache=True,
+#     )
+
+# # Get embeddings for generated summaries
+# generated_attention_mask = (generated_ids != self.processing_class.pad_token_id).long()
+
+# generated_outputs = model.encoder(
+#     input_ids=generated_ids,
+#     attention_mask=generated_attention_mask,
+#     return_dict=True
+# )
+# generated_embeddings = self._mean_pool(
+#     generated_outputs.last_hidden_state,
+#     generated_attention_mask.float()
+# )
+
+# Get embeddings for ground-truth summaries
+# Replace -100 with pad token for encoding
+# labels = inputs.get("labels")
+
+# gt_outputs = model.encoder(
+#     input_ids=gt_summary_ids,
+#     attention_mask=gt_attention_mask.long(),
+#     return_dict=True
+# )
+# gt_embeddings_raw = self._mean_pool(
+#     gt_outputs.last_hidden_state,
+#     gt_attention_mask
+# )
+# gt_embeddings = self.non_linear(self.encoder_proj(gt_embeddings_raw))
