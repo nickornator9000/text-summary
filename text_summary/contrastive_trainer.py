@@ -17,9 +17,7 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
         3. Encode generated summary to get embeddings
         4. Encode ground-truth summary to get embeddings
         5. Compute contrastive loss between generated and ground-truth summary embeddings
-        6. Total Loss = CE Loss + contrastive_weight × Contrastive Loss
-
-        # TODO: Can we optimize summary generation? It's the most expensive part of this training run
+        6. Total Loss = CE Loss + contrastive_weight x Contrastive Loss
 
         Args:
             temperature: Temperature parameter for contrastive loss
@@ -37,31 +35,39 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
         self.num_beams = num_beams
         self._step_count = 0
 
-        # Projection head for stability
-        self.decoder_proj = nn.Linear(hidden_size, projection_dim).to(self.model.device)
-        self.momentum_proj = nn.Linear(hidden_size, projection_dim).to(self.model.device)
-        self.non_linear = nn.ReLU()
-
+        # Projection heads for stability
+        self.online_head = nn.Sequential(
+            nn.Linear(hidden_size,projection_dim*2),
+            nn.ReLU(),
+            nn.Linear(projection_dim*2,projection_dim)
+        ).to(self.model.device)
+        
+        self.target_head = nn.Sequential(
+            nn.Linear(hidden_size,projection_dim*2),
+            nn.ReLU(),
+            nn.Linear(projection_dim*2,projection_dim)
+        ).to(self.model.device)
+        
         # Initialize target head with same weights as online head:
-        self.momentum_proj.load_state_dict(self.decoder_proj.state_dict())
+        self.target_head.load_state_dict(self.online_head.state_dict())
 
     @torch.no_grad()
-    def _update_momentum_projection(self):
+    def _update_target_headection(self):
         """
         Updates the momentum projection head (target view) using a moving average
         of the online projection head.
         """
         m = self.momentum_rate
         for param_online, param_momentum in zip(
-            self.decoder_proj.parameters(), 
-            self.momentum_proj.parameters()
+            self.online_head.parameters(), 
+            self.target_head.parameters()
         ):
             # Formula: target = m * target + (1 - m) * online
             param_momentum.data = param_momentum.data * m + param_online.data * (1. - m)
 
     def optimizer_step(self, *args, **kwargs):
         super().optimizer_step(*args, **kwargs)
-        self._update_momentum_projection()
+        self._update_target_headection()
 
 
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
@@ -89,7 +95,7 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
             )
         gen_hidden = gen_outputs.last_hidden_state
         generated_embeddings_raw = self._mean_pool(gen_hidden, gen_mask)
-        generated_embeddings =  F.normalize(self.non_linear(self.decoder_proj(generated_embeddings_raw)), dim=-1)
+        generated_embeddings =  F.normalize(self.online_head(generated_embeddings_raw), dim=-1)
 
         labels = inputs["labels"]
         target_ids = torch.where(labels!=-100,labels,self.processing_class.pad_token_id)
@@ -102,7 +108,7 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
             )
         target_hidden = target_outputs.last_hidden_state
         target_embeddings_raw = self._mean_pool(target_hidden,target_mask)
-        target_embeddings = F.normalize(self.non_linear(self.momentum_proj(target_embeddings_raw)),dim=-1)
+        target_embeddings = F.normalize(self.target_head(target_embeddings_raw),dim=-1)
         # Compute contrastive loss
         contrastive_loss_value = self.contrastive_loss(generated_embeddings, target_embeddings)
 
@@ -116,43 +122,3 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
         sum_hidden = (hidden_states * mask_expanded).sum(dim=1)
         sum_mask = mask_expanded.sum(dim=1).clamp(min=1e-9)
         return sum_hidden / sum_mask
-
-# Generate summaries from the documents
-# with torch.no_grad():
-#     generated_ids = model.generate(
-#         input_ids=inputs["input_ids"],
-#         attention_mask=inputs["attention_mask"],
-#         max_length=self.max_gen_length,
-#         min_length=self.min_gen_length,
-#         num_beams=self.num_beams,
-#         do_sample=False,
-#         use_cache=True,
-#     )
-
-# # Get embeddings for generated summaries
-# generated_attention_mask = (generated_ids != self.processing_class.pad_token_id).long()
-
-# generated_outputs = model.encoder(
-#     input_ids=generated_ids,
-#     attention_mask=generated_attention_mask,
-#     return_dict=True
-# )
-# generated_embeddings = self._mean_pool(
-#     generated_outputs.last_hidden_state,
-#     generated_attention_mask.float()
-# )
-
-# Get embeddings for ground-truth summaries
-# Replace -100 with pad token for encoding
-# labels = inputs.get("labels")
-
-# gt_outputs = model.encoder(
-#     input_ids=gt_summary_ids,
-#     attention_mask=gt_attention_mask.long(),
-#     return_dict=True
-# )
-# gt_embeddings_raw = self._mean_pool(
-#     gt_outputs.last_hidden_state,
-#     gt_attention_mask
-# )
-# gt_embeddings = self.non_linear(self.encoder_proj(gt_embeddings_raw))
