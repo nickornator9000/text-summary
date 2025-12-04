@@ -1,3 +1,4 @@
+from typing import override
 from transformers import Trainer, Seq2SeqTrainer
 import numpy as np
 
@@ -21,15 +22,24 @@ class SummaryTransformerTrainer(Seq2SeqTrainer):
         
         pc = self.processing_class
         pad_token_id = pc.pad_token_id
-        predictions = np.where(predictions < 0, pad_token_id, predictions)
-        decoded_preds = pc.batch_decode(predictions, skip_special_tokens=True)
+
+        pred_list = [
+            [pad_token_id if token_id < 0 else int(token_id) for token_id in np.concatenate(pred).tolist()] 
+            for pred in predictions
+        ]
+        decoded_preds = pc.batch_decode(pred_list, skip_special_tokens=True)
         
-        label_ids = np.array(label_ids)
-        label_ids = label_ids.astype(np.int64)
-        labels = np.where(label_ids != -100, label_ids, pad_token_id)
-        decoded_labels = pc.batch_decode(labels, skip_special_tokens=True)
+        label_list = [
+            [int(token_id) if int(token_id) != -100 else pad_token_id for token_id in np.concatenate(label).tolist()]
+            for label in label_ids
+        ]
+        decoded_labels = pc.batch_decode(label_list, skip_special_tokens=True)
         
-        sources = dataset["sources"] if "sources" in dataset.column_names else [""] * len(decoded_preds)
+        if hasattr(dataset, 'column_names'):
+            column_names = list(dataset.column_names)
+        else:
+            column_names = []
+        sources = dataset["sources"] if "sources" in column_names else [""] * len(decoded_preds)
         
         custom_metrics = self.evaluator.compute(
             sources=sources,
