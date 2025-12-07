@@ -1,7 +1,7 @@
 import unittest
 from text_summary.evaluation.FaithfulnessEvaluator import FaithfulnessEvaluator
 
-#Used test cases from https://github.com/tingofurro/summac/blob/main/tests/test_summac.py
+#Used test cases from https://github.com/tingofurro/summac/
 class TestFaithfulnessEvaluator(unittest.TestCase):
 
     def test_setup(self):

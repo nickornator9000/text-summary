@@ -28,7 +28,7 @@ class FaithfulnessEvaluator(SummaryEvaluator):
         """
         score = self.model_conv.score(sources, predictions)
 
-        results = {"faithfulness_scores": score["scores"], "mean_faithfulness": np.mean(score["scores"])}
+        results = {"mean_faithfulness": np.mean(score["scores"])}
 
         return results
 
