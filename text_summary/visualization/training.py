@@ -5,7 +5,7 @@ TODO: If you add something other than a line plot, please add the core plot type
       build a specific implementation here.
 """
 
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Optional, Union, Tuple
 from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -38,8 +38,8 @@ def load_training_history(log_path: Union[str, Path]) -> pd.DataFrame:
 @with_style()
 def plot_training_curves(
     title: str,
-    train_loss: List[float],
-    validation_loss: List[float],
+    train_loss: Union[List[float], Tuple[List[int], List[float]]],
+    validation_loss: Union[List[float], Tuple[List[int], List[float]]],
     save_path: Optional[str] = None,
     _plot_style: Optional[PlotStyle] = None
 ) -> plt.Figure:
@@ -57,10 +57,13 @@ def plot_training_curves(
     """
     data = {"Train Loss": train_loss, "Validation Loss": validation_loss}
 
+    # Determine x-axis label based on input format
+    x_label = "Step" if isinstance(train_loss, tuple) else "Epoch"
+
     return plot_line(
         title=title,
         data=data,
-        x_label="Epoch",
+        x_label=x_label,
         y_label="Loss",
         save_path=save_path,
     )

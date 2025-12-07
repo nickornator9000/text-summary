@@ -52,7 +52,7 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
         self.target_head.load_state_dict(self.online_head.state_dict())
 
     @torch.no_grad()
-    def _update_target_headection(self):
+    def _update_target_head(self):
         """
         Updates the momentum projection head (target view) using a moving average
         of the online projection head.
@@ -65,9 +65,10 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
             # Formula: target = m * target + (1 - m) * online
             param_momentum.data = param_momentum.data * m + param_online.data * (1. - m)
 
-    def optimizer_step(self, *args, **kwargs):
-        super().optimizer_step(*args, **kwargs)
-        self._update_target_headection()
+    def training_step(self, model, inputs, num_items_in_batch=None):
+        loss = super().training_step(model, inputs, num_items_in_batch)
+        self._update_target_head()
+        return loss
 
 
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
