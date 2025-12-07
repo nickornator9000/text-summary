@@ -69,6 +69,16 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
         loss = super().training_step(model, inputs, num_items_in_batch)
         return loss
 
+    def create_optimizer(self):
+        if self.optimizer is None:
+            param_groups = [
+                {"params": [p for p in self.model.parameters() if p.requires_grad]},
+                {"params": [p for p in self.online_head.parameters() if p.requires_grad]},
+            ]
+            optimizer_cls, optimizer_kwargs = self.get_optimizer_cls_and_kwargs(self.args, self.model)
+            self.optimizer = optimizer_cls(param_groups, **optimizer_kwargs)
+        return self.optimizer
+
 
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
         """
@@ -93,9 +103,9 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
                 attention_mask=gen_mask,
                 return_dict=True
             )
-        gen_hidden = gen_outputs.last_hidden_state
-        generated_embeddings_raw = self._mean_pool(gen_hidden, gen_mask)
-        generated_embeddings =  F.normalize(self.online_head(generated_embeddings_raw), dim=-1)
+            gen_hidden = gen_outputs.last_hidden_state
+            generated_embeddings_raw = self._mean_pool(gen_hidden, gen_mask)
+        generated_embeddings = F.normalize(self.online_head(generated_embeddings_raw), dim=-1)
 
         labels = inputs["labels"]
         target_ids = torch.where(labels!=-100,labels,self.processing_class.pad_token_id)
