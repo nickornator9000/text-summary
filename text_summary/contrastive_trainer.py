@@ -67,7 +67,6 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
 
     def training_step(self, model, inputs, num_items_in_batch=None):
         loss = super().training_step(model, inputs, num_items_in_batch)
-        self._update_target_head()
         return loss
 
 
@@ -115,6 +114,7 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
 
         # Combine losses
         total_loss = ce_loss + self.contrastive_weight * contrastive_loss_value
+        self._update_target_head()
 
         return (total_loss, outputs) if return_outputs else total_loss
 
