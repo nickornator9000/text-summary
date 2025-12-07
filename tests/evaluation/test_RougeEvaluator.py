@@ -7,7 +7,8 @@ from text_summary.evaluation.RougeEvaluator import RougeEvaluator
 class TestRougeEvaluator(unittest.TestCase):
 
     def test_setup(self):
-        evaluate.load('exact_match').compute(references=['hello'], predictions=['hello'])
+        test = RougeEvaluator()
+        self.assertIsInstance(test, RougeEvaluator)
 
     def test_rouge_1(self):
         evaluator = RougeEvaluator(rouge_types=["rouge1","rouge2","rougeL","rougeLsum"])
