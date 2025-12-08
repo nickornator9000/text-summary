@@ -40,7 +40,9 @@ class SummarizationTransformer(nn.Module):
             **kwargs):
         generation_config = {**self.default_generation_config, **kwargs}
         batched_summaries = []
-        if len(texts)==1: single_text=True
+        single_text=False
+        if len(texts)==1: 
+            single_text=True
         for i in range(0,len(texts), batch_size):
             batch = texts[i:i+batch_size]
             inputs = self.tokenizer(
