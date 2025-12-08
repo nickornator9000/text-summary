@@ -52,7 +52,7 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
         self.target_head.load_state_dict(self.online_head.state_dict())
 
     @torch.no_grad()
-    def _update_target_headection(self):
+    def _update_target_head(self):
         """
         Updates the momentum projection head (target view) using a moving average
         of the online projection head.
@@ -65,9 +65,19 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
             # Formula: target = m * target + (1 - m) * online
             param_momentum.data = param_momentum.data * m + param_online.data * (1. - m)
 
-    def optimizer_step(self, *args, **kwargs):
-        super().optimizer_step(*args, **kwargs)
-        self._update_target_headection()
+    def training_step(self, model, inputs, num_items_in_batch=None):
+        loss = super().training_step(model, inputs, num_items_in_batch)
+        return loss
+
+    def create_optimizer(self):
+        if self.optimizer is None:
+            param_groups = [
+                {"params": [p for p in self.model.parameters() if p.requires_grad]},
+                {"params": [p for p in self.online_head.parameters() if p.requires_grad]},
+            ]
+            optimizer_cls, optimizer_kwargs = self.get_optimizer_cls_and_kwargs(self.args, self.model)
+            self.optimizer = optimizer_cls(param_groups, **optimizer_kwargs)
+        return self.optimizer
 
 
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
@@ -93,9 +103,9 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
                 attention_mask=gen_mask,
                 return_dict=True
             )
-        gen_hidden = gen_outputs.last_hidden_state
-        generated_embeddings_raw = self._mean_pool(gen_hidden, gen_mask)
-        generated_embeddings =  F.normalize(self.online_head(generated_embeddings_raw), dim=-1)
+            gen_hidden = gen_outputs.last_hidden_state
+            generated_embeddings_raw = self._mean_pool(gen_hidden, gen_mask)
+        generated_embeddings = F.normalize(self.online_head(generated_embeddings_raw), dim=-1)
 
         labels = inputs["labels"]
         target_ids = torch.where(labels!=-100,labels,self.processing_class.pad_token_id)
@@ -114,6 +124,7 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
 
         # Combine losses
         total_loss = ce_loss + self.contrastive_weight * contrastive_loss_value
+        self._update_target_head()
 
         return (total_loss, outputs) if return_outputs else total_loss
 
