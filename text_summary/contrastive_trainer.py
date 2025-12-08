@@ -38,12 +38,14 @@ class ContrastiveTrainer(SummaryTransformerTrainer):
         # Projection heads for stability
         self.online_head = nn.Sequential(
             nn.Linear(hidden_size,projection_dim*2),
+            nn.BatchNorm1d(projection_dim * 2),
             nn.ReLU(),
             nn.Linear(projection_dim*2,projection_dim)
         ).to(self.model.device)
         
         self.target_head = nn.Sequential(
             nn.Linear(hidden_size,projection_dim*2),
+            nn.BatchNorm1d(projection_dim * 2),
             nn.ReLU(),
             nn.Linear(projection_dim*2,projection_dim)
         ).to(self.model.device)
