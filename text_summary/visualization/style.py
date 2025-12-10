@@ -7,11 +7,6 @@ from functools import wraps
 class PlotStyle:
     """
     Style configuration for text summary visualizations.
-
-    TODO: Update these when we start writing the report and see what looks best. Some of the defaults come from styles
-          used on the notebooks provided in our class assignments, and others are just different color combos and line
-          styles I've tried in various classes. This generates fairly large plots with comparatively small labels, so
-          will probably need tweaking if we go with IEEE for the report format. Make sure we strip this before we submit.
     """
 
     # Colors

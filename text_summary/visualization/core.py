@@ -3,9 +3,6 @@ from .style import with_style, PlotStyle
 import matplotlib.pyplot as plt
 import numpy as np
 
-# TODO: Consider making palette and color selection a method of the PlotStyle class if we implement a lot of plot types
-# TODO: Add functions for heatmaps or bar charts if we need them later.
-
 @with_style()
 def plot_line(
         title: str,

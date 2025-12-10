@@ -1,0 +1,2 @@
+run_name,temperature,contrastive_weight,momentum_rate,best_eval_loss,rouge1,rouge2,rougeL,faithfulness
+temp0.75_cw5.0_mom0.999,0.75,5.0,0.999,18.91170883178711,0.28162449302436854,0.07787310859767538,0.1651340926021763,0.7252331545948982

@@ -26,7 +26,12 @@ share/python-wheels/
 *.egg
 MANIFEST
 trainer_output/
-training/grid_search_results
+training/grid_search_results/**/checkpoint-*
+training/grid_search_results/**/final_model
+training/grid_search_results/**/*.pth
+training/grid_search_results/**/*.bin
+training/grid_search_results/**/*.safetensors
+training/grid_search_results/**/*.png
 # PyInstaller
 #  Usually these files are written by a python script from a template
 #  before PyInstaller builds the exe, so as to inject date/other infos into it.

@@ -46,7 +46,6 @@ def load_data(
 def cleanup_gpu() -> None:
     """
     Use between runs if you build a grid search notebook.
-    # TODO: Unreliable, but I don't have a better fix.
     """
     gc.collect()
     if torch.cuda.is_available():
@@ -58,7 +57,6 @@ def cleanup_gpu() -> None:
 def create_run_name(params: Dict[str, Any]) -> str:
     """
     Create a folder name for the saved run based on the hyperparams.
-    # TODO: Update this to be dynamic if we decide we care about other hyperparams.
     """
 
     return f"temp{params['temperature']}_cw{params['contrastive_weight']}_mom{params['momentum_rate']}"
@@ -155,7 +153,7 @@ def run_training(
     output_dir = output_base / run_label / run_name
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"\n{'='*60}\nRun {run_id}: {run_name}\n{'='*60}")
+    print(f"\nRun {run_id}: {run_name}")
 
     with open(output_dir / "hyperparameters.json", 'w') as f:
         json.dump({**config, **fixed_params}, f, indent=2)
@@ -231,8 +229,6 @@ def run_training(
 
         print(f"Complete - Train: {metrics.get('final_train_loss', 0):.4f}, Best Val: {metrics.get('best_eval_loss', 0):.4f}")
 
-        # TODO: This only seems to work sometimes. If it fails I have to restart the kernel to free memory and restart
-        #  the run from the most recent params. Any ideas?
         if hasattr(trainer, 'online_head'): trainer.online_head.cpu()
         if hasattr(trainer, 'target_head'): trainer.target_head.cpu()
         model.model.cpu()
@@ -243,6 +239,116 @@ def run_training(
 
     except Exception as e:
         # Allow a single run to fail without ruining the whole search
+        print(f"Failed: {e}")
+        with open(output_dir / "error.json", 'w') as f:
+            json.dump({'error': str(e), 'type': type(e).__name__}, f, indent=2)
+        cleanup_gpu()
+        return {}, str(e)
+
+
+def run_training_v2(
+    config: Dict[str, Any],
+    run_id: int,
+    fixed_params: Dict[str, Any],
+    output_base: Path,
+    run_label: str,
+    train_dataset: Dataset,
+    eval_dataset: Dataset,
+) -> Tuple[Dict[str, Any], Optional[str]]:
+    """Run training with ContrastiveTrainerV2 (fixed gradient flow)."""
+    from transformers import Seq2SeqTrainingArguments, DataCollatorForSeq2Seq
+    from text_summary.contrastive_trainer_v2 import ContrastiveTrainerV2
+    from text_summary.losses.contrastive_dataset import ContrastiveLossDataset
+
+    run_name = create_run_name(config)
+    output_dir = output_base / run_label / run_name
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    print(f"\nRun {run_id}: {run_name}")
+
+    with open(output_dir / "hyperparameters.json", 'w') as f:
+        json.dump({**config, **fixed_params}, f, indent=2)
+
+    cleanup_gpu()
+
+    article_col = fixed_params.get('article_column', 'article')
+    summary_col = fixed_params.get('summary_column', 'highlights')
+
+    try:
+        model = SummarizationTransformer(fixed_params['model_name'])
+        model.model.config.output_hidden_states = True
+
+        tokenized_train = ContrastiveLossDataset(
+            train_dataset, model.tokenizer,
+            fixed_params['max_source_length'], fixed_params['max_target_length'],
+            article_column=article_col, summary_column=summary_col,
+        )
+        tokenized_eval = ContrastiveLossDataset(
+            eval_dataset, model.tokenizer,
+            fixed_params['max_source_length'], fixed_params['max_target_length'],
+            article_column=article_col, summary_column=summary_col,
+        )
+
+        lr = config.get('learning_rate', fixed_params['learning_rate'])
+        args = Seq2SeqTrainingArguments(
+            output_dir=str(output_dir),
+            eval_strategy="steps",
+            eval_steps=fixed_params['eval_steps'],
+            save_strategy="steps",
+            save_steps=fixed_params['save_steps'],
+            save_total_limit=2,
+            learning_rate=lr,
+            per_device_train_batch_size=fixed_params['per_device_train_batch_size'],
+            per_device_eval_batch_size=fixed_params['per_device_eval_batch_size'],
+            gradient_accumulation_steps=fixed_params['gradient_accumulation_steps'],
+            num_train_epochs=fixed_params['num_train_epochs'],
+            weight_decay=fixed_params['weight_decay'],
+            fp16=fixed_params['fp16'],
+            logging_steps=fixed_params['logging_steps'],
+            load_best_model_at_end=True,
+            metric_for_best_model="eval_loss",
+            remove_unused_columns=False,
+            predict_with_generate=True,
+            generation_max_length=fixed_params['max_target_length'],
+            report_to="none",
+        )
+
+        trainer = ContrastiveTrainerV2(
+            model=model.model,
+            args=args,
+            train_dataset=tokenized_train,
+            eval_dataset=tokenized_eval,
+            processing_class=model.tokenizer,
+            data_collator=DataCollatorForSeq2Seq(model.tokenizer, model=model.model),
+            hidden_size=model.model.config.d_model,
+            temperature=config['temperature'],
+            contrastive_weight=config['contrastive_weight'],
+            momentum_rate=config['momentum_rate'],
+            projection_dim=fixed_params['projection_dim'],
+        )
+
+        result = trainer.train()
+        trainer.save_model(output_dir / "final_model")
+
+        metrics = {'final_train_loss': result.metrics.get('train_loss')}
+        metrics.update(extract_metrics(output_dir))
+
+        with open(output_dir / "metrics_summary.json", 'w') as f:
+            json.dump(metrics, f, indent=2)
+
+        save_training_curve(output_dir, run_name)
+
+        print(f"Complete - Train: {metrics.get('final_train_loss', 0):.4f}, Best Val: {metrics.get('best_eval_loss', 0):.4f}")
+
+        if hasattr(trainer, 'online_head'): trainer.online_head.cpu()
+        if hasattr(trainer, 'target_head'): trainer.target_head.cpu()
+        model.model.cpu()
+        del trainer, model, tokenized_train, tokenized_eval
+        cleanup_gpu()
+
+        return metrics, None
+
+    except Exception as e:
         print(f"Failed: {e}")
         with open(output_dir / "error.json", 'w') as f:
             json.dump({'error': str(e), 'type': type(e).__name__}, f, indent=2)
